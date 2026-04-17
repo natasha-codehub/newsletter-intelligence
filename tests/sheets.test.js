@@ -95,7 +95,7 @@ describe('updateContext', () => {
     google.auth = { GoogleAuth: jest.fn().mockReturnValue({}) };
   });
 
-  it('reads existing rows then writes each key-value pair at its row index', async () => {
+  it('writes existing keys to their correct row indices', async () => {
     const batchUpdate = jest.fn().mockResolvedValue({});
     google.sheets = jest.fn().mockReturnValue({
       spreadsheets: {
@@ -120,8 +120,36 @@ describe('updateContext', () => {
       expect.objectContaining({
         requestBody: expect.objectContaining({
           data: expect.arrayContaining([
-            expect.objectContaining({ values: [['who_am_i', 'Natasha']] }),
-            expect.objectContaining({ values: [['target_audience', 'PMs']] }),
+            { range: 'Context!A2:B2', values: [['who_am_i', 'Natasha']] },
+            { range: 'Context!A3:B3', values: [['target_audience', 'PMs']] },
+          ]),
+        }),
+      })
+    );
+  });
+
+  it('assigns sequential rows to multiple new keys on a fresh sheet', async () => {
+    const batchUpdate = jest.fn().mockResolvedValue({});
+    google.sheets = jest.fn().mockReturnValue({
+      spreadsheets: {
+        values: {
+          get: jest.fn().mockResolvedValue({
+            data: { values: [['Key', 'Value']] }, // header only — no data rows
+          }),
+          batchUpdate,
+        },
+      },
+    });
+
+    await updateContext({ who_am_i: 'Natasha', target_audience: 'PMs', last_updated: '2026-04-17' });
+
+    expect(batchUpdate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        requestBody: expect.objectContaining({
+          data: expect.arrayContaining([
+            { range: 'Context!A2:B2', values: [['who_am_i', 'Natasha']] },
+            { range: 'Context!A3:B3', values: [['target_audience', 'PMs']] },
+            { range: 'Context!A4:B4', values: [['last_updated', '2026-04-17']] },
           ]),
         }),
       })
