@@ -383,6 +383,7 @@ describe('updateBelief', () => {
 
     const calledWith = batchUpdate.mock.calls[0][0];
     const updatedRow = calledWith.requestBody.data[0].values[0];
+    expect(updatedRow[1]).toBe('Integration beats raw model intelligence'); // belief_statement unchanged
     // status is column index 7 (0-based)
     expect(updatedRow[7]).toBe('Archived');
   });
