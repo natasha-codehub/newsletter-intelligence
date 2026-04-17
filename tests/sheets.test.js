@@ -231,6 +231,31 @@ describe('getRecentIntelligence', () => {
     expect(rows).toHaveLength(1);
     expect(rows[0].date).toBe(today);
   });
+
+  it('includes rows dated exactly on the cutoff day', async () => {
+    const cutoffDate = new Date();
+    cutoffDate.setUTCDate(cutoffDate.getUTCDate() - 7);
+    const cutoffStr = cutoffDate.toISOString().split('T')[0];
+
+    google.sheets = jest.fn().mockReturnValue({
+      spreadsheets: {
+        values: {
+          get: jest.fn().mockResolvedValue({
+            data: {
+              values: [
+                INTEL_HEADERS,
+                Object.values(makeIntelRow({ date: cutoffStr })),
+              ],
+            },
+          }),
+        },
+      },
+    });
+
+    const rows = await getRecentIntelligence(7);
+    expect(rows).toHaveLength(1);
+    expect(rows[0].date).toBe(cutoffStr);
+  });
 });
 
 describe('getIntelligenceByPillar', () => {
