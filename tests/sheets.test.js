@@ -5,7 +5,7 @@ jest.mock('dotenv/config', () => {});
 
 afterEach(() => jest.clearAllMocks());
 
-const { withRetry, readContext, updateContext } = require('../lib/sheets');
+const { withRetry, readContext, updateContext, appendIntelligence, getRecentIntelligence, getIntelligenceByPillar } = require('../lib/sheets');
 const { google } = require('googleapis');
 
 describe('withRetry', () => {
@@ -154,5 +154,112 @@ describe('updateContext', () => {
         }),
       })
     );
+  });
+});
+
+const INTEL_HEADERS = ['date', 'source', 'subject', 'pillar', 'clean_body', 'key_insight', 'analysis', 'signal_strength'];
+
+const makeIntelRow = (overrides = {}) => ({
+  date: '2026-04-17',
+  source: "Ben's Bites",
+  subject: 'AI roundup',
+  pillar: 'Signal',
+  clean_body: 'Content here',
+  key_insight: 'Models are commoditising fast',
+  analysis: JSON.stringify({ idea_clusters: ['commoditisation'] }),
+  signal_strength: 'Strong Signal',
+  ...overrides,
+});
+
+describe('appendIntelligence', () => {
+  beforeEach(() => {
+    process.env.GOOGLE_SERVICE_ACCOUNT_KEY_PATH = './secrets/fake.json';
+    process.env.SPREADSHEET_ID = 'fake-id';
+    google.auth = { GoogleAuth: jest.fn().mockReturnValue({}) };
+  });
+
+  it('appends rows with correct column order', async () => {
+    const append = jest.fn().mockResolvedValue({});
+    google.sheets = jest.fn().mockReturnValue({
+      spreadsheets: { values: { append } },
+    });
+
+    await appendIntelligence([makeIntelRow()]);
+
+    expect(append).toHaveBeenCalledWith(
+      expect.objectContaining({
+        range: 'Intelligence!A:H',
+        requestBody: {
+          values: [[
+            '2026-04-17', "Ben's Bites", 'AI roundup', 'Signal',
+            'Content here', 'Models are commoditising fast',
+            JSON.stringify({ idea_clusters: ['commoditisation'] }),
+            'Strong Signal',
+          ]],
+        },
+      })
+    );
+  });
+});
+
+describe('getRecentIntelligence', () => {
+  beforeEach(() => {
+    process.env.GOOGLE_SERVICE_ACCOUNT_KEY_PATH = './secrets/fake.json';
+    process.env.SPREADSHEET_ID = 'fake-id';
+    google.auth = { GoogleAuth: jest.fn().mockReturnValue({}) };
+  });
+
+  it('returns only rows within the last N days', async () => {
+    const today = new Date().toISOString().split('T')[0];
+    google.sheets = jest.fn().mockReturnValue({
+      spreadsheets: {
+        values: {
+          get: jest.fn().mockResolvedValue({
+            data: {
+              values: [
+                INTEL_HEADERS,
+                Object.values(makeIntelRow({ date: today })),
+                Object.values(makeIntelRow({ date: '2020-01-01' })),
+              ],
+            },
+          }),
+        },
+      },
+    });
+
+    const rows = await getRecentIntelligence(7);
+    expect(rows).toHaveLength(1);
+    expect(rows[0].date).toBe(today);
+  });
+});
+
+describe('getIntelligenceByPillar', () => {
+  beforeEach(() => {
+    process.env.GOOGLE_SERVICE_ACCOUNT_KEY_PATH = './secrets/fake.json';
+    process.env.SPREADSHEET_ID = 'fake-id';
+    google.auth = { GoogleAuth: jest.fn().mockReturnValue({}) };
+  });
+
+  it('returns only rows matching the given pillar', async () => {
+    google.sheets = jest.fn().mockReturnValue({
+      spreadsheets: {
+        values: {
+          get: jest.fn().mockResolvedValue({
+            data: {
+              values: [
+                INTEL_HEADERS,
+                Object.values(makeIntelRow({ pillar: 'Signal' })),
+                Object.values(makeIntelRow({ pillar: 'Strategy' })),
+                Object.values(makeIntelRow({ pillar: 'Signal' })),
+              ],
+            },
+          }),
+        },
+      },
+    });
+
+    const rows = await getIntelligenceByPillar('Signal');
+    expect(rows).toHaveLength(2);
+    expect(rows.every(r => r.pillar === 'Signal')).toBe(true);
   });
 });
