@@ -5,7 +5,7 @@ jest.mock('dotenv/config', () => {});
 
 afterEach(() => jest.clearAllMocks());
 
-const { withRetry, readContext, updateContext, appendIntelligence, getRecentIntelligence, getIntelligenceByPillar } = require('../lib/sheets');
+const { withRetry, readContext, updateContext, appendIntelligence, getRecentIntelligence, getIntelligenceByPillar, getBeliefs, appendBelief, updateBelief, syncBeliefStatement } = require('../lib/sheets');
 const { google } = require('googleapis');
 
 describe('withRetry', () => {
@@ -286,5 +286,176 @@ describe('getIntelligenceByPillar', () => {
     const rows = await getIntelligenceByPillar('Signal');
     expect(rows).toHaveLength(2);
     expect(rows.every(r => r.pillar === 'Signal')).toBe(true);
+  });
+});
+
+const BELIEF_HEADERS = ['belief_id', 'belief_statement', 'confidence_trajectory', 'time_horizon', 'supporting_evidence', 'internal_tensions', 'origin_pillars', 'status'];
+
+const makeBelief = (overrides = {}) => ({
+  belief_id: 'integration-beats-raw-intelligence',
+  belief_statement: 'Integration beats raw model intelligence',
+  confidence_trajectory: 'Strengthening',
+  time_horizon: 'Enduring',
+  supporting_evidence: "Ben's Bites 2026-04-10",
+  internal_tensions: 'GPT-5 may close the gap',
+  origin_pillars: 'Signal',
+  status: 'Core Belief',
+  ...overrides,
+});
+
+describe('getBeliefs', () => {
+  beforeEach(() => {
+    process.env.GOOGLE_SERVICE_ACCOUNT_KEY_PATH = './secrets/fake.json';
+    process.env.SPREADSHEET_ID = 'fake-id';
+    google.auth = { GoogleAuth: jest.fn().mockReturnValue({}) };
+  });
+
+  it('returns all belief rows as objects', async () => {
+    google.sheets = jest.fn().mockReturnValue({
+      spreadsheets: {
+        values: {
+          get: jest.fn().mockResolvedValue({
+            data: { values: [BELIEF_HEADERS, Object.values(makeBelief())] },
+          }),
+        },
+      },
+    });
+
+    const beliefs = await getBeliefs();
+    expect(beliefs).toHaveLength(1);
+    expect(beliefs[0].belief_id).toBe('integration-beats-raw-intelligence');
+    expect(beliefs[0].status).toBe('Core Belief');
+  });
+});
+
+describe('appendBelief', () => {
+  beforeEach(() => {
+    process.env.GOOGLE_SERVICE_ACCOUNT_KEY_PATH = './secrets/fake.json';
+    process.env.SPREADSHEET_ID = 'fake-id';
+    google.auth = { GoogleAuth: jest.fn().mockReturnValue({}) };
+  });
+
+  it('appends a belief row in correct column order', async () => {
+    const append = jest.fn().mockResolvedValue({});
+    google.sheets = jest.fn().mockReturnValue({ spreadsheets: { values: { append } } });
+
+    await appendBelief(makeBelief());
+
+    expect(append).toHaveBeenCalledWith(
+      expect.objectContaining({
+        range: 'Beliefs!A:H',
+        requestBody: {
+          values: [[
+            'integration-beats-raw-intelligence',
+            'Integration beats raw model intelligence',
+            'Strengthening', 'Enduring',
+            "Ben's Bites 2026-04-10",
+            'GPT-5 may close the gap',
+            'Signal', 'Core Belief',
+          ]],
+        },
+      })
+    );
+  });
+});
+
+describe('updateBelief', () => {
+  beforeEach(() => {
+    process.env.GOOGLE_SERVICE_ACCOUNT_KEY_PATH = './secrets/fake.json';
+    process.env.SPREADSHEET_ID = 'fake-id';
+    google.auth = { GoogleAuth: jest.fn().mockReturnValue({}) };
+  });
+
+  it('updates only the specified fields on the matching row', async () => {
+    const batchUpdate = jest.fn().mockResolvedValue({});
+    google.sheets = jest.fn().mockReturnValue({
+      spreadsheets: {
+        values: {
+          get: jest.fn().mockResolvedValue({
+            data: { values: [BELIEF_HEADERS, Object.values(makeBelief())] },
+          }),
+          batchUpdate,
+        },
+      },
+    });
+
+    await updateBelief('integration-beats-raw-intelligence', { status: 'Archived' });
+
+    const calledWith = batchUpdate.mock.calls[0][0];
+    const updatedRow = calledWith.requestBody.data[0].values[0];
+    // status is column index 7 (0-based)
+    expect(updatedRow[7]).toBe('Archived');
+  });
+
+  it('throws if belief_id not found', async () => {
+    google.sheets = jest.fn().mockReturnValue({
+      spreadsheets: {
+        values: {
+          get: jest.fn().mockResolvedValue({
+            data: { values: [BELIEF_HEADERS] },
+          }),
+        },
+      },
+    });
+
+    await expect(updateBelief('nonexistent-id', { status: 'Archived' }))
+      .rejects.toThrow("Belief 'nonexistent-id' not found");
+  });
+});
+
+describe('syncBeliefStatement', () => {
+  beforeEach(() => {
+    process.env.GOOGLE_SERVICE_ACCOUNT_KEY_PATH = './secrets/fake.json';
+    process.env.SPREADSHEET_ID = 'fake-id';
+    google.auth = { GoogleAuth: jest.fn().mockReturnValue({}) };
+  });
+
+  it('joins Core Belief statements and writes to Context belief_statement', async () => {
+    const batchUpdate = jest.fn().mockResolvedValue({});
+    // get is called twice: once by getBeliefs, once by updateContext
+    google.sheets = jest.fn().mockReturnValue({
+      spreadsheets: {
+        values: {
+          get: jest.fn()
+            .mockResolvedValueOnce({
+              data: {
+                values: [
+                  BELIEF_HEADERS,
+                  Object.values(makeBelief({ belief_statement: 'Belief one', status: 'Core Belief' })),
+                  Object.values(makeBelief({ belief_id: 'b2', belief_statement: 'Belief two', status: 'Core Belief' })),
+                  Object.values(makeBelief({ belief_id: 'b3', belief_statement: 'Belief three', status: 'Forming' })),
+                ],
+              },
+            })
+            .mockResolvedValueOnce({
+              data: { values: [['Key', 'Value'], ['belief_statement', 'old value']] },
+            }),
+          batchUpdate,
+        },
+      },
+    });
+
+    await syncBeliefStatement();
+
+    const calledWith = batchUpdate.mock.calls[0][0];
+    const beliefUpdate = calledWith.requestBody.data.find(d => d.values[0][0] === 'belief_statement');
+    expect(beliefUpdate.values[0][1]).toBe('Belief one\nBelief two');
+  });
+
+  it('does not update Context if no Core Beliefs exist', async () => {
+    const batchUpdate = jest.fn();
+    google.sheets = jest.fn().mockReturnValue({
+      spreadsheets: {
+        values: {
+          get: jest.fn().mockResolvedValue({
+            data: { values: [BELIEF_HEADERS, Object.values(makeBelief({ status: 'Forming' }))] },
+          }),
+          batchUpdate,
+        },
+      },
+    });
+
+    await syncBeliefStatement();
+    expect(batchUpdate).not.toHaveBeenCalled();
   });
 });
