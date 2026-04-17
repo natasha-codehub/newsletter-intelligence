@@ -1,6 +1,10 @@
 {
   "name": "newsletter-intelligence",
   "version": "1.0.0",
+  "type": "commonjs",
+  "engines": {
+    "node": ">=18.0.0"
+  },
   "scripts": {
     "setup": "node scripts/setup.js",
     "init-spreadsheet": "node scripts/init-spreadsheet.js",
