@@ -5,7 +5,8 @@ jest.mock('dotenv/config', () => {});
 
 afterEach(() => jest.clearAllMocks());
 
-const { withRetry } = require('../lib/sheets');
+const { withRetry, readContext, updateContext } = require('../lib/sheets');
+const { google } = require('googleapis');
 
 describe('withRetry', () => {
   it('returns result on first success', async () => {
@@ -37,5 +38,93 @@ describe('withRetry', () => {
     const fn = jest.fn().mockRejectedValue(error500);
     await expect(withRetry(fn, { baseDelayMs: 0 })).rejects.toEqual(error500);
     expect(fn).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('readContext', () => {
+  beforeEach(() => {
+    process.env.GOOGLE_SERVICE_ACCOUNT_KEY_PATH = './secrets/fake.json';
+    process.env.SPREADSHEET_ID = 'fake-id';
+    google.auth = { GoogleAuth: jest.fn().mockReturnValue({}) };
+  });
+
+  it('parses key-value rows into a plain object, JSON-parsing array fields', async () => {
+    google.sheets = jest.fn().mockReturnValue({
+      spreadsheets: {
+        values: {
+          get: jest.fn().mockResolvedValue({
+            data: {
+              values: [
+                ['Key', 'Value'],
+                ['who_am_i', 'Natasha Agarwal, Senior PM'],
+                ['target_audience', 'PMs and tech leaders'],
+                ['topics', '["AI","Product strategy"]'],
+                ['content_pillars', '["AISignalvsNoise","AIProductStrategy&Tradeoffs"]'],
+                ['belief_statement', 'Integration beats raw intelligence'],
+                ['last_updated', '2026-04-17'],
+              ],
+            },
+          }),
+        },
+      },
+    });
+
+    const ctx = await readContext();
+    expect(ctx.who_am_i).toBe('Natasha Agarwal, Senior PM');
+    expect(ctx.topics).toEqual(['AI', 'Product strategy']);
+    expect(ctx.content_pillars).toEqual(['AISignalvsNoise', 'AIProductStrategy&Tradeoffs']);
+    expect(ctx.belief_statement).toBe('Integration beats raw intelligence');
+  });
+
+  it('throws a clear error if Context tab is empty', async () => {
+    google.sheets = jest.fn().mockReturnValue({
+      spreadsheets: {
+        values: {
+          get: jest.fn().mockResolvedValue({ data: { values: [] } }),
+        },
+      },
+    });
+    await expect(readContext()).rejects.toThrow('Context tab is empty');
+  });
+});
+
+describe('updateContext', () => {
+  beforeEach(() => {
+    process.env.GOOGLE_SERVICE_ACCOUNT_KEY_PATH = './secrets/fake.json';
+    process.env.SPREADSHEET_ID = 'fake-id';
+    google.auth = { GoogleAuth: jest.fn().mockReturnValue({}) };
+  });
+
+  it('reads existing rows then writes each key-value pair at its row index', async () => {
+    const batchUpdate = jest.fn().mockResolvedValue({});
+    google.sheets = jest.fn().mockReturnValue({
+      spreadsheets: {
+        values: {
+          get: jest.fn().mockResolvedValue({
+            data: {
+              values: [
+                ['Key', 'Value'],
+                ['who_am_i', 'Old value'],
+                ['target_audience', 'Old audience'],
+              ],
+            },
+          }),
+          batchUpdate,
+        },
+      },
+    });
+
+    await updateContext({ who_am_i: 'Natasha', target_audience: 'PMs' });
+
+    expect(batchUpdate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        requestBody: expect.objectContaining({
+          data: expect.arrayContaining([
+            expect.objectContaining({ values: [['who_am_i', 'Natasha']] }),
+            expect.objectContaining({ values: [['target_audience', 'PMs']] }),
+          ]),
+        }),
+      })
+    );
   });
 });
