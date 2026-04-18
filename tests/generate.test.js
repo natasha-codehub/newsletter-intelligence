@@ -75,4 +75,9 @@ describe('generatePosts', () => {
     await expect(generatePosts(CONTEXT, INSIGHT, ['Q1'], ['A1']))
       .rejects.toThrow('generatePosts: Gemini returned invalid JSON');
   });
+
+  it('throws if questions and answers lengths differ', async () => {
+    await expect(generatePosts(CONTEXT, INSIGHT, ['Q1', 'Q2'], ['A1']))
+      .rejects.toThrow('generatePosts: questions (2) and answers (1)');
+  });
 });
