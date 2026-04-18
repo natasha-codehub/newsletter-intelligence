@@ -52,8 +52,8 @@ app.post('/api/questions', async (req, res) => {
 app.post('/api/generate', async (req, res) => {
   try {
     const { insight, questions, answers } = req.body;
-    if (!insight || !questions || !answers) {
-      return res.status(400).json({ error: 'insight, questions, and answers are required' });
+    if (!insight || !Array.isArray(questions) || !Array.isArray(answers)) {
+      return res.status(400).json({ error: 'insight is required; questions and answers must be arrays' });
     }
     const context = await readContext();
     const { short_post, long_post } = await generatePosts(context, insight, questions, answers);
