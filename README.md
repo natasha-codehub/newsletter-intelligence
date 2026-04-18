@@ -35,6 +35,7 @@ npm run setup              # writes your profile to the Context tab
 | `npm run init-spreadsheet` | Write header rows to all 4 tabs (one-time) |
 | `npm run fetch` | Fetch + analyse newsletters → writes to Intelligence tab |
 | `npm run update-beliefs` | Review belief proposals → approve → sync Context tab |
+| `npm run serve` | Start local web server → open http://localhost:3000 to generate posts |
 | `npm test` | Run unit tests |
 
 ## Structure
