@@ -33,6 +33,8 @@ npm run setup              # writes your profile to the Context tab
 |---------|-------------|
 | `npm run setup` | Write/update your profile in the Context tab |
 | `npm run init-spreadsheet` | Write header rows to all 4 tabs (one-time) |
+| `npm run fetch` | Fetch + analyse newsletters → writes to Intelligence tab |
+| `npm run update-beliefs` | Review belief proposals → approve → sync Context tab |
 | `npm test` | Run unit tests |
 
 ## Structure
@@ -52,3 +54,45 @@ tests/sheets.test.js        ← Unit tests
 | **Intelligence** | One row per newsletter analysed, across 3 pillars: Signal, Strategy, Market |
 | **Beliefs** | Evolving thesis layer — Core Beliefs sync back to Context |
 | **Content** | LinkedIn post queue — question → answer → short/long post → published |
+
+## Sub-project 2: Newsletter Pipeline
+
+### One-time Gmail setup
+
+1. In [Google Cloud Console](https://console.cloud.google.com), enable the **Gmail API** on the same project used for Sheets
+2. Go to **APIs & Services → Credentials → Create Credentials → OAuth 2.0 Client ID**
+3. Application type: **Desktop app** → download JSON → save to `secrets/gmail-credentials.json`
+4. Add to `.env`:
+   ```
+   GMAIL_CREDENTIALS_PATH=./secrets/gmail-credentials.json
+   GMAIL_TOKEN_PATH=./secrets/gmail-token.json
+   ```
+
+### One-time Gemini setup
+
+1. Go to [https://aistudio.google.com/app/apikey](https://aistudio.google.com/app/apikey)
+2. Create an API key → add to `.env`:
+   ```
+   GEMINI_API_KEY=your-key-here
+   ```
+
+### Configure your newsletter sources
+
+Edit the `SOURCES` array in `scripts/fetch-newsletters.js`:
+```js
+const SOURCES = [
+  { sender: 'exact-sender@domain.com', pillar: 'Signal'   },
+  { sender: 'exact-sender@domain.com', pillar: 'Strategy' },
+  { sender: 'exact-sender@domain.com', pillar: 'Market'   },
+];
+```
+Pillar must be one of: `Signal`, `Strategy`, `Market`.
+
+### Weekly workflow
+
+```bash
+npm run fetch           # fetch + analyse newsletters → writes to Intelligence tab
+npm run update-beliefs  # review Gemini belief proposals → approves → syncs Context tab
+```
+
+First `npm run fetch` will open a browser for Gmail OAuth consent. Subsequent runs are silent.
