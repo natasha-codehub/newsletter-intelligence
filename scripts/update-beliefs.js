@@ -38,7 +38,7 @@ ${JSON.stringify(beliefs.map(b => ({
   status: b.status,
 })), null, 2)}
 
-New intelligence from the last 7 days (key insights only):
+New intelligence from the last ${DAYS} days (key insights only):
 ${JSON.stringify(intelligence.map(r => ({
   source: r.source,
   pillar: r.pillar,
