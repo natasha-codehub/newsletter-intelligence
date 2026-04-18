@@ -7,7 +7,7 @@ process.env.GEMINI_API_KEY = 'test-key';
 afterEach(() => jest.clearAllMocks());
 
 const { GoogleGenerativeAI } = require('@google/generative-ai');
-const { getSuggestedInsights, getInterviewQuestions } = require('../lib/generate');
+const { getSuggestedInsights, getInterviewQuestions, generatePosts } = require('../lib/generate');
 
 function mockGemini(responseText) {
   const mockGenerateContent = jest.fn().mockResolvedValue({
@@ -54,5 +54,25 @@ describe('getInterviewQuestions', () => {
     mockGemini('bad response');
     await expect(getInterviewQuestions(CONTEXT, INSIGHT))
       .rejects.toThrow('getInterviewQuestions: Gemini returned invalid JSON');
+  });
+});
+
+describe('generatePosts', () => {
+  it('returns short_post and long_post', async () => {
+    const posts = { short_post: 'Short take.', long_post: 'Full LinkedIn post here.' };
+    mockGemini(JSON.stringify(posts));
+    const result = await generatePosts(
+      CONTEXT,
+      INSIGHT,
+      ['What is your take?', 'Who does this matter to?', 'What is contrarian?'],
+      ['My take is X', 'PMs', 'Nobody talks about Y']
+    );
+    expect(result).toEqual(posts);
+  });
+
+  it('throws with raw response on invalid JSON', async () => {
+    mockGemini('bad json');
+    await expect(generatePosts(CONTEXT, INSIGHT, ['Q1'], ['A1']))
+      .rejects.toThrow('generatePosts: Gemini returned invalid JSON');
   });
 });
