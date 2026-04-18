@@ -460,3 +460,135 @@ describe('syncBeliefStatement', () => {
     expect(batchUpdate).not.toHaveBeenCalled();
   });
 });
+
+// ─── Content ─────────────────────────────────────────────────────────────────
+
+const { appendContent, updateContent, getRegenerateQueue } = require('../lib/sheets');
+
+const CONTENT_HEADERS = ['date', 'question', 'answer', 'short_post', 'long_post', 'final_post', 'topic_tag', 'pillar_tag', 'status', 'priority'];
+
+const makeContent = (overrides = {}) => ({
+  date: '2026-04-17',
+  question: 'What did you learn from migrating to AI?',
+  answer: 'The hard part is not the model, it is the data.',
+  short_post: 'The hard part of AI is data, not models.',
+  long_post: 'Everyone talks about picking the right model...',
+  final_post: '',
+  topic_tag: 'AI in Products',
+  pillar_tag: 'AISignalvsNoise',
+  status: 'Review',
+  priority: 'Normal',
+  ...overrides,
+});
+
+describe('appendContent', () => {
+  beforeEach(() => {
+    process.env.GOOGLE_SERVICE_ACCOUNT_KEY_PATH = './secrets/fake.json';
+    process.env.SPREADSHEET_ID = 'fake-id';
+    google.auth = { GoogleAuth: jest.fn().mockReturnValue({}) };
+  });
+
+  it('appends a content row in correct column order', async () => {
+    const append = jest.fn().mockResolvedValue({});
+    google.sheets = jest.fn().mockReturnValue({ spreadsheets: { values: { append } } });
+
+    await appendContent(makeContent());
+
+    expect(append).toHaveBeenCalledWith(
+      expect.objectContaining({
+        range: 'Content!A:J',
+        requestBody: {
+          values: [[
+            '2026-04-17',
+            'What did you learn from migrating to AI?',
+            'The hard part is not the model, it is the data.',
+            'The hard part of AI is data, not models.',
+            'Everyone talks about picking the right model...',
+            '',
+            'AI in Products', 'AISignalvsNoise', 'Review', 'Normal',
+          ]],
+        },
+      })
+    );
+  });
+});
+
+describe('updateContent', () => {
+  beforeEach(() => {
+    process.env.GOOGLE_SERVICE_ACCOUNT_KEY_PATH = './secrets/fake.json';
+    process.env.SPREADSHEET_ID = 'fake-id';
+    google.auth = { GoogleAuth: jest.fn().mockReturnValue({}) };
+  });
+
+  it('merges new fields with existing row and writes back at correct row index', async () => {
+    const batchUpdate = jest.fn().mockResolvedValue({});
+    google.sheets = jest.fn().mockReturnValue({
+      spreadsheets: {
+        values: {
+          get: jest.fn().mockResolvedValue({
+            data: { values: [CONTENT_HEADERS, Object.values(makeContent())] },
+          }),
+          batchUpdate,
+        },
+      },
+    });
+
+    await updateContent(2, { status: 'Published', final_post: 'My final post text' });
+
+    const calledWith = batchUpdate.mock.calls[0][0];
+    const updatedRow = calledWith.requestBody.data[0].values[0];
+    expect(calledWith.requestBody.data[0].range).toBe('Content!A2:J2');
+    expect(updatedRow[8]).toBe('Published');            // status is index 8
+    expect(updatedRow[5]).toBe('My final post text');   // final_post is index 5
+    expect(updatedRow[1]).toBe('What did you learn from migrating to AI?'); // question unchanged
+  });
+
+  it('throws if row index does not exist', async () => {
+    google.sheets = jest.fn().mockReturnValue({
+      spreadsheets: {
+        values: {
+          get: jest.fn().mockResolvedValue({
+            data: { values: [CONTENT_HEADERS] },
+          }),
+        },
+      },
+    });
+
+    await expect(updateContent(99, { status: 'Published' }))
+      .rejects.toThrow('Content row 99 not found');
+  });
+});
+
+describe('getRegenerateQueue', () => {
+  beforeEach(() => {
+    process.env.GOOGLE_SERVICE_ACCOUNT_KEY_PATH = './secrets/fake.json';
+    process.env.SPREADSHEET_ID = 'fake-id';
+    google.auth = { GoogleAuth: jest.fn().mockReturnValue({}) };
+  });
+
+  it('returns rows with status regenerate, including their 1-based rowIndex', async () => {
+    google.sheets = jest.fn().mockReturnValue({
+      spreadsheets: {
+        values: {
+          get: jest.fn().mockResolvedValue({
+            data: {
+              values: [
+                CONTENT_HEADERS,
+                Object.values(makeContent({ status: 'Review' })),      // sheet row 2
+                Object.values(makeContent({ status: 'regenerate' })),  // sheet row 3
+                Object.values(makeContent({ status: 'Published' })),   // sheet row 4
+                Object.values(makeContent({ status: 'regenerate' })),  // sheet row 5
+              ],
+            },
+          }),
+        },
+      },
+    });
+
+    const queue = await getRegenerateQueue();
+    expect(queue).toHaveLength(2);
+    expect(queue[0].rowIndex).toBe(3);
+    expect(queue[1].rowIndex).toBe(5);
+    expect(queue.every(r => r.row.status === 'regenerate')).toBe(true);
+  });
+});
