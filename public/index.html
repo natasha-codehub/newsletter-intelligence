@@ -1,0 +1,205 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Newsletter Intelligence — Generate Post</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { font-family: system-ui, sans-serif; background: #f5f5f5; color: #222; padding: 24px; }
+    h1 { font-size: 1.2rem; font-weight: 600; margin-bottom: 24px; color: #444; }
+    h2 { font-size: 1rem; font-weight: 600; margin-bottom: 12px; }
+    .card { background: #fff; border-radius: 8px; padding: 24px; max-width: 720px; margin: 0 auto; }
+    .btn { display: inline-block; padding: 10px 20px; border-radius: 6px; border: none; cursor: pointer; font-size: 0.9rem; font-weight: 500; }
+    .btn-primary { background: #1a1a1a; color: #fff; }
+    .btn-secondary { background: #e5e5e5; color: #333; }
+    .btn:disabled { opacity: 0.5; cursor: not-allowed; }
+    .btn-row { display: flex; gap: 12px; margin-bottom: 20px; }
+    .insight-list { display: flex; flex-direction: column; gap: 8px; margin-bottom: 16px; }
+    .insight-item { padding: 12px; border: 1px solid #e0e0e0; border-radius: 6px; cursor: pointer; }
+    .insight-item:hover { border-color: #1a1a1a; background: #fafafa; }
+    .insight-item.selected { border-color: #1a1a1a; background: #f0f0f0; }
+    .insight-source { font-size: 0.75rem; color: #888; margin-bottom: 4px; }
+    .insight-text { font-size: 0.9rem; }
+    .question-block { margin-bottom: 16px; }
+    .question-block label { display: block; font-size: 0.85rem; font-weight: 500; margin-bottom: 6px; }
+    textarea { width: 100%; padding: 10px; border: 1px solid #ddd; border-radius: 6px; font-size: 0.9rem; resize: vertical; font-family: inherit; }
+    .post-block { margin-bottom: 20px; }
+    .post-block label { display: block; font-size: 0.85rem; font-weight: 600; margin-bottom: 8px; color: #444; }
+    .post-text { background: #f9f9f9; border: 1px solid #e0e0e0; border-radius: 6px; padding: 14px; font-size: 0.9rem; white-space: pre-wrap; line-height: 1.6; }
+    .error { color: #c00; font-size: 0.85rem; margin-top: 8px; }
+    .loading { color: #888; font-size: 0.85rem; margin-top: 8px; }
+    .step { display: none; }
+    .step.active { display: block; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h1>Newsletter Intelligence — Generate Post</h1>
+
+    <div id="step1" class="step active">
+      <h2>Step 1 — Pick an insight</h2>
+      <div class="btn-row">
+        <button class="btn btn-primary" onclick="browseInsights()">Browse recent insights</button>
+        <button class="btn btn-secondary" onclick="suggestInsights()">Suggest for me</button>
+      </div>
+      <div id="insight-list" class="insight-list"></div>
+      <div id="step1-status"></div>
+    </div>
+
+    <div id="step2" class="step">
+      <h2>Step 2 — Answer 3 questions</h2>
+      <div id="selected-insight" style="margin-bottom:16px; padding:12px; background:#f0f0f0; border-radius:6px; font-size:0.85rem;"></div>
+      <div id="questions-form"></div>
+      <button class="btn btn-primary" id="generate-btn" onclick="generatePosts()">Generate posts</button>
+      <div id="step2-status"></div>
+    </div>
+
+    <div id="step3" class="step">
+      <h2>Step 3 — Preview</h2>
+      <p style="font-size:0.85rem; color:#666; margin-bottom:16px;">Saved to the Content tab in Google Sheets with status "Review".</p>
+      <div class="post-block">
+        <label>Short post (1–5 sentences)</label>
+        <div id="short-post" class="post-text"></div>
+      </div>
+      <div class="post-block">
+        <label>Long post (full LinkedIn)</label>
+        <div id="long-post" class="post-text"></div>
+      </div>
+      <button class="btn btn-secondary" onclick="startOver()">Start over</button>
+    </div>
+  </div>
+
+  <script>
+    let selectedInsight = null;
+    let currentQuestions = [];
+
+    function showStep(n) {
+      document.querySelectorAll('.step').forEach(el => el.classList.remove('active'));
+      document.getElementById('step' + n).classList.add('active');
+    }
+
+    function setStatus(id, msg, isError) {
+      const el = document.getElementById(id);
+      el.textContent = msg;
+      el.className = isError ? 'error' : 'loading';
+    }
+
+    async function browseInsights() {
+      setStatus('step1-status', 'Loading...');
+      try {
+        const res = await fetch('/api/insights');
+        const data = await res.json();
+        if (data.error) throw new Error(data.error);
+        renderInsightList(data);
+        setStatus('step1-status', '');
+      } catch (err) {
+        setStatus('step1-status', 'Error: ' + err.message, true);
+      }
+    }
+
+    async function suggestInsights() {
+      setStatus('step1-status', 'Asking Gemini for suggestions...');
+      try {
+        const res = await fetch('/api/suggestions');
+        const data = await res.json();
+        if (data.error) throw new Error(data.error);
+        renderInsightList(data);
+        setStatus('step1-status', '');
+      } catch (err) {
+        setStatus('step1-status', 'Error: ' + err.message, true);
+      }
+    }
+
+    function renderInsightList(insights) {
+      const container = document.getElementById('insight-list');
+      if (insights.length === 0) {
+        container.innerHTML = '<p style="color:#888;font-size:0.9rem">No insights found. Run <code>npm run fetch</code> first.</p>';
+        container._insights = [];
+        return;
+      }
+      container.innerHTML = insights.map((insight, i) => `
+        <div class="insight-item" onclick="selectInsight(${i})" data-index="${i}">
+          <div class="insight-source">${insight.source} &middot; ${insight.pillar}</div>
+          <div class="insight-text">${insight.key_insight}</div>
+        </div>
+      `).join('');
+      container._insights = insights;
+    }
+
+    async function selectInsight(i) {
+      const container = document.getElementById('insight-list');
+      selectedInsight = container._insights[i];
+      document.querySelectorAll('.insight-item').forEach(el => el.classList.remove('selected'));
+      document.querySelector('.insight-item[data-index="' + i + '"]').classList.add('selected');
+
+      setStatus('step1-status', 'Loading questions...');
+      try {
+        const res = await fetch('/api/questions', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ insight: selectedInsight }),
+        });
+        const data = await res.json();
+        if (data.error) throw new Error(data.error);
+        currentQuestions = data.questions;
+        renderQuestionsForm(currentQuestions);
+        setStatus('step1-status', '');
+        showStep(2);
+      } catch (err) {
+        setStatus('step1-status', 'Error: ' + err.message, true);
+      }
+    }
+
+    function renderQuestionsForm(questions) {
+      document.getElementById('selected-insight').textContent =
+        selectedInsight.source + ' \u00b7 ' + selectedInsight.pillar + ': ' + selectedInsight.key_insight;
+      document.getElementById('questions-form').innerHTML = questions.map((q, i) => `
+        <div class="question-block">
+          <label>${q}</label>
+          <textarea id="answer-${i}" rows="3" placeholder="Your answer..."></textarea>
+        </div>
+      `).join('');
+    }
+
+    async function generatePosts() {
+      const answers = currentQuestions.map((_, i) =>
+        (document.getElementById('answer-' + i).value || '').trim()
+      );
+      if (answers.some(a => !a)) {
+        setStatus('step2-status', 'Please answer all 3 questions.', true);
+        return;
+      }
+      document.getElementById('generate-btn').disabled = true;
+      setStatus('step2-status', 'Generating posts...');
+      try {
+        const res = await fetch('/api/generate', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ insight: selectedInsight, questions: currentQuestions, answers }),
+        });
+        const data = await res.json();
+        if (data.error) throw new Error(data.error);
+        document.getElementById('short-post').textContent = data.short_post;
+        document.getElementById('long-post').textContent = data.long_post;
+        setStatus('step2-status', '');
+        showStep(3);
+      } catch (err) {
+        setStatus('step2-status', 'Error: ' + err.message, true);
+      } finally {
+        document.getElementById('generate-btn').disabled = false;
+      }
+    }
+
+    function startOver() {
+      selectedInsight = null;
+      currentQuestions = [];
+      const container = document.getElementById('insight-list');
+      container.innerHTML = '';
+      container._insights = [];
+      document.getElementById('step1-status').textContent = '';
+      showStep(1);
+    }
+  </script>
+</body>
+</html>
