@@ -557,6 +557,11 @@ describe('updateContent', () => {
     await expect(updateContent(99, { status: 'Published' }))
       .rejects.toThrow('Content row 99 not found');
   });
+
+  it('throws if data contains invalid column names', async () => {
+    await expect(updateContent(2, { status: 'Published', nonexistent_column: 'x' }))
+      .rejects.toThrow('updateContent: invalid columns: nonexistent_column');
+  });
 });
 
 describe('getRegenerateQueue', () => {
