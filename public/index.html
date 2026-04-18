@@ -79,10 +79,18 @@
       document.getElementById('step' + n).classList.add('active');
     }
 
+    function esc(s) {
+      return String(s)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+    }
+
     function setStatus(id, msg, isError) {
       const el = document.getElementById(id);
       el.textContent = msg;
-      el.className = isError ? 'error' : 'loading';
+      el.className = msg ? (isError ? 'error' : 'loading') : '';
     }
 
     async function browseInsights() {
@@ -120,8 +128,8 @@
       }
       container.innerHTML = insights.map((insight, i) => `
         <div class="insight-item" onclick="selectInsight(${i})" data-index="${i}">
-          <div class="insight-source">${insight.source} &middot; ${insight.pillar}</div>
-          <div class="insight-text">${insight.key_insight}</div>
+          <div class="insight-source">${esc(insight.source)} &middot; ${esc(insight.pillar)}</div>
+          <div class="insight-text">${esc(insight.key_insight)}</div>
         </div>
       `).join('');
       container._insights = insights;
@@ -156,7 +164,7 @@
         selectedInsight.source + ' \u00b7 ' + selectedInsight.pillar + ': ' + selectedInsight.key_insight;
       document.getElementById('questions-form').innerHTML = questions.map((q, i) => `
         <div class="question-block">
-          <label>${q}</label>
+          <label>${esc(q)}</label>
           <textarea id="answer-${i}" rows="3" placeholder="Your answer..."></textarea>
         </div>
       `).join('');
